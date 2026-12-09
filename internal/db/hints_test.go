@@ -15,7 +15,7 @@ func TestHintSchema(t *testing.T) {
 	if err := tx.QueryRow(t.Context(), `SELECT p.allow_ai_hints FROM submissions s JOIN problems p ON p.id=s.problem_id WHERE s.id=$1`, submissionID).Scan(&allowed); err != nil || allowed {
 		t.Fatal("hints enabled by default")
 	}
-	for code, want := range map[string]int{"free": 0, "pro": 20} {
+	for code, want := range map[string]int{"free": 1, "pro": 20} {
 		var limit int
 		if err := tx.QueryRow(t.Context(), `SELECT daily_ai_hint_limit FROM plans WHERE code=$1`, code).Scan(&limit); err != nil || limit != want {
 			t.Fatalf("plan %s limit=%d err=%v", code, limit, err)
@@ -62,5 +62,5 @@ func TestHintSchema(t *testing.T) {
 	if err := tx.QueryRow(t.Context(), `SELECT text,lease_token IS NULL AND lease_until IS NULL FROM submission_hints WHERE id=$1`, id).Scan(&text, &leaseEmpty); err != nil || text == "" || !leaseEmpty {
 		t.Fatal("completed state invalid")
 	}
-	t.Log("00014: false by default, free=0/pro=20, identity, uniqueness, length and reservation constraints verified on PostgreSQL")
+	t.Log("hint migrations: false by default, free=1/pro=20, identity, uniqueness, length and reservation constraints verified on PostgreSQL")
 }

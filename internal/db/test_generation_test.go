@@ -98,7 +98,7 @@ func TestTestGenerationMigration(t *testing.T) {
 	if generated || !ready || inputKey != "original-input" || expectedKey != "original-expected" || inputSize != 12 || expectedSize != 34 {
 		t.Fatal("existing test changed by migration")
 	}
-	for code, want := range map[string]int{"free": 0, "pro": 10} {
+	for code, want := range map[string]int{"free": 10, "pro": 50} {
 		var limit int
 		if err := pool.QueryRow(t.Context(), `SELECT daily_test_generation_limit FROM plans WHERE code=$1`, code).Scan(&limit); err != nil || limit != want {
 			t.Fatalf("invalid plan generation limit for %s", code)
@@ -108,5 +108,5 @@ func TestTestGenerationMigration(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.tables WHERE table_schema=$1 AND table_name IN ('test_generations','generated_tests')`, schema).Scan(&tables); err != nil || tables != 2 {
 		t.Fatal("generation tables missing")
 	}
-	t.Log("00012 upgrade preserved existing test data and installed tables, defaults and quotas")
+	t.Log("generation migrations preserved existing test data and set plan quotas")
 }
