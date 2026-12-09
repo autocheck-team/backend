@@ -84,16 +84,6 @@ func TestHintAccessAndEntitlement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { _, err := f.svc.CreateSubmissionHint(tc.ctx, req); wantCode(t, err, tc.code) })
 	}
 	allowHints(t, f)
-	_, err := f.svc.CreateSubmissionHint(as(f.student), req)
-	wantCode(t, err, codes.FailedPrecondition)
-	activatePro(t, f, f.student)
-	hintExec(t, f, `UPDATE subscriptions SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE user_id=$1`, f.student.ID)
-	_, err = f.svc.CreateSubmissionHint(as(f.student), req)
-	wantCode(t, err, codes.FailedPrecondition)
-	hintExec(t, f, `UPDATE subscriptions SET starts_at=now()+interval '1 day',ends_at=now()+interval '2 days' WHERE user_id=$1`, f.student.ID)
-	_, err = f.svc.CreateSubmissionHint(as(f.student), req)
-	wantCode(t, err, codes.FailedPrecondition)
-	hintExec(t, f, `UPDATE subscriptions SET starts_at=now()-interval '1 hour',ends_at=now()+interval '1 day' WHERE user_id=$1`, f.student.ID)
 	result, err := f.svc.CreateSubmissionHint(as(f.student), req)
 	if err != nil || result.GetHint().GetText() == "" {
 		t.Fatalf("hint=%v err=%v", result, err)
@@ -125,9 +115,8 @@ func TestHintQuotaAndIdempotency(t *testing.T) {
 		calls.Add(1)
 		return goodHint(ctx, messages, options)
 	}))
-	activatePro(t, f, f.student)
 	allowHints(t, f)
-	hintExec(t, f, `UPDATE plans SET daily_ai_hint_limit=1 WHERE code='pro'`)
+	hintExec(t, f, `UPDATE plans SET daily_ai_hint_limit=2 WHERE code='pro'`)
 	req := hintReady(t, f, "TL")
 	next := hintReady(t, f, "CE")
 	// act
@@ -141,6 +130,13 @@ func TestHintQuotaAndIdempotency(t *testing.T) {
 		t.Fatal("replay generated another hint")
 	}
 	_, err = f.svc.CreateSubmissionHint(as(f.student), next)
+	wantCode(t, err, codes.FailedPrecondition)
+	activatePro(t, f, f.student)
+	if _, err = f.svc.CreateSubmissionHint(as(f.student), next); err != nil {
+		t.Fatalf("Pro hint should be available after free hint: %v", err)
+	}
+	third := hintReady(t, f, "RE")
+	_, err = f.svc.CreateSubmissionHint(as(f.student), third)
 	wantCode(t, err, codes.ResourceExhausted)
 	var retry *errdetails.RetryInfo
 	for _, detail := range status.Convert(err).Details() {
@@ -152,7 +148,7 @@ func TestHintQuotaAndIdempotency(t *testing.T) {
 		t.Fatal("missing UTC quota retry")
 	}
 	hintExec(t, f, `UPDATE submission_hints SET reserved_at=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-interval '1 second'`)
-	if _, err := f.svc.CreateSubmissionHint(as(f.student), next); err != nil {
+	if _, err := f.svc.CreateSubmissionHint(as(f.student), third); err != nil {
 		t.Fatal(err)
 	}
 	hintExec(t, f, `UPDATE subscriptions SET ends_at=now()-interval '1 second',starts_at=now()-interval '1 day' WHERE user_id=$1`, f.student.ID)

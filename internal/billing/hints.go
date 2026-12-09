@@ -15,15 +15,13 @@ type HintLimitError struct{ RetryAfter time.Duration }
 // Error возвращает безопасное описание исчерпанного лимита.
 func (e *HintLimitError) Error() string { return "daily AI hint limit exhausted" }
 
-// CheckHint проверяет активную Pro и квоту под блокировкой пользователя.
+// CheckHint проверяет дневную квоту текущего тарифа под блокировкой пользователя.
+// У Free первая подсказка бесплатная; следующая новая подсказка требует Pro.
 // Незавершённые резервы учитываются до истечения аренды; готовые подсказки — за сутки резерва.
 func CheckHint(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	limits, err := Snapshot(ctx, tx, userID)
 	if err != nil {
 		return fmt.Errorf("read hint entitlement: %w", err)
-	}
-	if limits.Plan.Code != "pro" {
-		return ErrProRequired
 	}
 	var used int
 	var retrySeconds float64
@@ -36,6 +34,9 @@ func CheckHint(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 		return fmt.Errorf("read daily hint quota: %w", err)
 	}
 	if used >= int(limits.Plan.DailyAIHintLimit) {
+		if limits.Plan.Code == "free" {
+			return ErrProRequired
+		}
 		return &HintLimitError{RetryAfter: time.Duration(retrySeconds * float64(time.Second))}
 	}
 	return nil
