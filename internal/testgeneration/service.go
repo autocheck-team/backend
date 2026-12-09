@@ -150,8 +150,6 @@ func mapError(err error) error {
 		return status.Error(codes.FailedPrecondition, "select valid drafts from a completed generation")
 	case errors.Is(err, ErrLanguage):
 		return status.Error(codes.InvalidArgument, "language is not active for problem")
-	case errors.Is(err, billing.ErrProRequired):
-		return status.Error(codes.FailedPrecondition, "active Pro subscription required")
 	case errors.As(err, &limit):
 		result, detailErr := status.New(codes.ResourceExhausted, "daily test generation limit exhausted").WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(limit.RetryAfter)})
 		if detailErr != nil {

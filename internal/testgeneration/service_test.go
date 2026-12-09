@@ -156,9 +156,6 @@ func TestServiceAccessAndQuota(t *testing.T) {
 	code(t, err, codes.PermissionDenied)
 	_, err = f.svc.CreateTestGeneration(as(t, f.other), request)
 	code(t, err, codes.NotFound)
-	_, err = f.svc.CreateTestGeneration(as(t, f.author), request)
-	code(t, err, codes.FailedPrecondition)
-	f.pro(t, f.author)
 	disabled := New(f.repo, f.objects, f.validator, false)
 	_, err = disabled.CreateTestGeneration(as(t, f.author), request)
 	code(t, err, codes.Unavailable)
@@ -195,6 +192,12 @@ func TestServiceAccessAndQuota(t *testing.T) {
 	if !ok || retry.RetryDelay.AsDuration() <= 0 || retry.RetryDelay.AsDuration() > 24*time.Hour {
 		t.Fatal("invalid retry delay")
 	}
+	f.pro(t, f.author)
+	for range 40 {
+		f.create(t, f.author, f.request())
+	}
+	_, err = f.svc.CreateTestGeneration(as(t, f.author), f.request())
+	code(t, err, codes.ResourceExhausted)
 	f.create(t, f.author, request)
 	if _, err := f.pool.Exec(t.Context(), `UPDATE test_generations SET created_at=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-interval '1 second' WHERE user_id=$1`, f.author.ID); err != nil {
 		t.Fatal(err)
@@ -203,8 +206,9 @@ func TestServiceAccessAndQuota(t *testing.T) {
 	if _, err := f.pool.Exec(t.Context(), `UPDATE subscriptions SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 second' WHERE user_id=$1`, f.author.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.CreateTestGeneration(as(t, f.author), f.request())
-	code(t, err, codes.FailedPrecondition)
+	if _, err = f.svc.CreateTestGeneration(as(t, f.author), f.request()); err != nil {
+		t.Fatalf("free quota should remain available after Pro expires: %v", err)
+	}
 	f.pro(t, f.admin)
 	f.create(t, f.admin, f.request())
 	_, err = f.svc.GetTestGeneration(as(t, f.other), &v1.GetTestGenerationRequest{ProblemId: f.problemID.String(), Id: first.Id})
