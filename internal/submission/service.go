@@ -35,6 +35,7 @@ type Objects interface {
 
 // submissions отделяет сценарии API от PostgreSQL; подписка перечитывает снимок через Get.
 type submissions interface {
+	CheckCapacity(context.Context, uuid.UUID) error
 	Target(ctx context.Context, problemID uuid.UUID, languageID string) (Target, error)
 	Create(ctx context.Context, sub Submission) (Submission, error)
 	FindByClientRequest(ctx context.Context, userID, requestID uuid.UUID) (Submission, error)
@@ -97,6 +98,15 @@ func (s *Service) CreateSubmission(ctx context.Context, req *v1.CreateSubmission
 		return nil, status.Errorf(codes.InvalidArgument, "язык %q недоступен для этого задания", req.GetLanguageId())
 	}
 
+	if err := s.repo.CheckCapacity(ctx, user.ID); err != nil {
+		// Пока проверяли очередь, параллельный запрос мог занять последнее место.
+		if requestID != nil {
+			if prior, findErr := s.repo.FindByClientRequest(ctx, user.ID, *requestID); findErr == nil {
+				return &v1.CreateSubmissionResponse{Submission: toProto(prior)}, nil
+			}
+		}
+		return nil, capacityError(err)
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, fmt.Errorf("generate id: %w", err)
@@ -132,7 +142,7 @@ func (s *Service) CreateSubmission(ctx context.Context, req *v1.CreateSubmission
 			}
 			return nil, result.Err()
 		}
-		return nil, err
+		return nil, capacityError(err)
 	}
 	return &v1.CreateSubmissionResponse{Submission: toProto(created)}, nil
 }
@@ -282,6 +292,7 @@ func toProto(s Submission) *v1.Submission {
 		LanguageId:      s.LanguageID,
 		SourceSizeBytes: s.SourceSize,
 		Status:          statusToProto[s.Status],
+		QueuePosition:   s.QueuePosition,
 		Verdict:         verdictToProto(s.Verdict),
 		Score:           s.Score,
 		MaxTimeMs:       s.MaxTimeMS,
@@ -298,4 +309,13 @@ func toProto(s Submission) *v1.Submission {
 		out.FinishTime = timestamppb.New(*s.FinishedAt)
 	}
 	return out
+}
+
+func capacityError(err error) error {
+	for _, limit := range []error{errUserCapacity, errQueueCapacity} {
+		if errors.Is(err, limit) {
+			return status.Error(codes.ResourceExhausted, limit.Error())
+		}
+	}
+	return err
 }

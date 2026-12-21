@@ -173,7 +173,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (outcome Outcome, runErr error)
 			return outcome, nil
 		}
 	}
-	var checker []byte
+	var checker Workspace
 	if task.Problem.Checker == "custom" {
 		if task.Problem.CheckerKey == nil {
 			return Outcome{}, errors.New("custom checker key missing")
@@ -181,10 +181,16 @@ func (r *Runner) Run(ctx context.Context, j Job) (outcome Outcome, runErr error)
 		if err := r.image(ctx, "python:3.14-alpine"); err != nil {
 			return Outcome{}, err
 		}
-		checker, err = r.read(ctx, *task.Problem.CheckerKey, 1<<20)
+		script, err := r.read(ctx, *task.Problem.CheckerKey, 1<<20)
 		if err != nil {
 			return Outcome{}, err
 		}
+		checker, err = r.workspace(ctx)
+		if err != nil {
+			return Outcome{}, fmt.Errorf("create checker workspace: %w", err)
+		}
+		defer func() { runErr = errors.Join(runErr, r.closeWorkspace(ctx, checker)) }()
+		checker.AddFile("checker.py", script, 0o644)
 	}
 	if err := r.repo.Running(ctx, j); err != nil {
 		return Outcome{}, err
@@ -202,7 +208,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (outcome Outcome, runErr error)
 		}
 		res, err := r.runWorkspace(ctx, "run", ws, sandbox.RunSpec{
 			Image: task.Language.Image, Cmd: task.Language.RunCmd,
-			Stdin: input, TimeLimit: timeLimit, MemoryBytes: memory, PidsLimit: 256,
+			Restartable: len(task.Tests) > 1, Stdin: input, TimeLimit: timeLimit, MemoryBytes: memory, PidsLimit: 256,
 		})
 		if err != nil {
 			return Outcome{}, fmt.Errorf("run test %d: %w", tc.Ordinal, err)
@@ -258,22 +264,12 @@ func (r *Runner) Run(ctx context.Context, j Job) (outcome Outcome, runErr error)
 
 func metric(n int64) int32 { return int32(min(max(n, 0), 1<<31-1)) }
 
-func (r *Runner) custom(ctx context.Context, checker, input, expected, actual []byte) (verdict string, runErr error) {
-	// Новый volume на каждый тест защищает и от оставленных решением файлов, и от
-	// состояния предыдущего запуска чекера. Эталон никогда не монтируется решению.
-	ws, err := r.workspace(ctx)
-	if err != nil {
-		return "", fmt.Errorf("create checker workspace: %w", err)
-	}
-	defer func() {
-		runErr = errors.Join(runErr, r.closeWorkspace(ctx, ws))
-	}()
-	ws.AddFile("checker.py", checker, 0o644)
+func (r *Runner) custom(ctx context.Context, ws Workspace, input, expected, actual []byte) (string, error) {
 	ws.AddFile("input", input, 0o644)
 	ws.AddFile("expected", expected, 0o644)
 	ws.AddFile("output", actual, 0o644)
 	res, err := r.runWorkspace(ctx, "run", ws, sandbox.RunSpec{
-		Image: "python:3.14-alpine", Cmd: []string{"python3", "checker.py", "input", "expected", "output"},
+		Restartable: true, Image: "python:3.14-alpine", Cmd: []string{"python3", "checker.py", "input", "expected", "output"},
 		TimeLimit: 10 * time.Second, MemoryBytes: 256 << 20, PidsLimit: 256,
 	})
 	if err != nil {

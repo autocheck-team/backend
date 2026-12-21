@@ -1,6 +1,6 @@
 // Package sandbox запускает недоверенный код студентов в изолированных Docker-контейнерах.
 //
-// Каждый запуск — отдельный контейнер:
+// Каждый запуск — новый процесс в остановленном или новом контейнере:
 //   - без сети;
 //   - корневая ФС только на чтение;
 //   - непривилегированный пользователь nobody (65534);
@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -102,7 +104,7 @@ func (s *Sandbox) EnsureImage(ctx context.Context, image string) error {
 	return nil
 }
 
-// Сроки уборки заведомо больше самой долгой работы: контейнер живёт один запуск (минуты),
+// Сроки уборки заведомо больше самой долгой работы: одноразовый контейнер живёт минуты,
 // а volume — всю проверку, причём между запусками к нему не подключён ни один контейнер,
 // поэтому «не используется» для него не значит «брошен».
 const (
@@ -122,7 +124,7 @@ func (s *Sandbox) Sweep(ctx context.Context) error {
 	} else {
 		for _, c := range containers.Items {
 			age := orphanContainerAge
-			if c.Labels[labelKey] == "workspace" {
+			if c.Labels[labelKey] == "workspace" || c.Labels[labelKey] == "tests" {
 				age = orphanVolumeAge
 			}
 			if time.Since(time.Unix(c.Created, 0)) < age {
@@ -161,6 +163,8 @@ type Workspace struct {
 	sb     *Sandbox
 	volume string
 	keeper string
+	tests  string
+	config RunSpec
 
 	mu      sync.Mutex
 	pending map[string]file
@@ -197,6 +201,12 @@ func (w *Workspace) AddFile(name string, data []byte, mode int64) {
 
 // Close удаляет рабочее пространство со всеми файлами.
 func (w *Workspace) Close(ctx context.Context) error {
+	if w.tests != "" {
+		if _, err := w.sb.cli.ContainerRemove(ctx, w.tests, client.ContainerRemoveOptions{Force: true}); err != nil {
+			return fmt.Errorf("remove test container: %w", err)
+		}
+		w.tests = ""
+	}
 	if w.keeper != "" {
 		if _, err := w.sb.cli.ContainerRemove(ctx, w.keeper, client.ContainerRemoveOptions{Force: true}); err != nil {
 			return fmt.Errorf("remove workspace keeper: %w", err)
@@ -211,10 +221,13 @@ func (w *Workspace) Close(ctx context.Context) error {
 
 // RunSpec — что и с какими ограничениями запустить.
 type RunSpec struct {
-	Image string
-	Cmd   []string
-	Env   []string
-	Stdin []byte
+	// Restartable сохраняет конфигурацию между тестами одной посылки.
+	// Данные меняются только через stdin и AddFile, процессы запускаются заново.
+	Restartable bool
+	Image       string
+	Cmd         []string
+	Env         []string
+	Stdin       []byte
 
 	// TimeLimit — ограничение реального времени; по его истечении процесс убивается.
 	TimeLimit time.Duration
@@ -247,7 +260,7 @@ type Result struct {
 	OutputLimitExceeded bool
 }
 
-// Run запускает команду в новом контейнере рабочего пространства и ждёт завершения.
+// Run последовательно запускает команды в контейнерах рабочего пространства и ждёт завершения.
 // Ошибка возвращается только при сбое самой песочницы; поведение программы
 // (код возврата, превышения) описывает Result.
 func (w *Workspace) Run(ctx context.Context, spec RunSpec) (result Result, runErr error) {
@@ -259,6 +272,9 @@ func (w *Workspace) Run(ctx context.Context, spec RunSpec) (result Result, runEr
 		return Result{}, err
 	}
 
+	if spec.Restartable {
+		return w.runTest(ctx, spec)
+	}
 	id, err := w.create(ctx, spec, "run")
 	if err != nil {
 		return Result{}, err
@@ -276,6 +292,31 @@ func (w *Workspace) Run(ctx context.Context, spec RunSpec) (result Result, runEr
 		return Result{}, err
 	}
 	return w.sb.run(ctx, id, spec)
+}
+
+// runTest запускает только остановленный контейнер. Между стартами Docker
+// освобождает процессы и tmpfs. Образ, команда и лимиты неизменны.
+func (w *Workspace) runTest(ctx context.Context, spec RunSpec) (Result, error) {
+	config := spec
+	config.Stdin = nil
+	if w.tests != "" && !reflect.DeepEqual(config, w.config) {
+		return Result{}, errors.New("test container configuration changed")
+	}
+	// Записывать артефакты может только воркер через служебный контейнер.
+	if err := w.copyPending(ctx, w.keeper); err != nil {
+		return Result{}, err
+	}
+	if w.tests == "" {
+		id, err := w.create(ctx, spec, "tests")
+		if err != nil {
+			return Result{}, err
+		}
+		w.tests = id
+		config.Cmd = slices.Clone(spec.Cmd)
+		config.Env = slices.Clone(spec.Env)
+		w.config = config
+	}
+	return w.sb.run(ctx, w.tests, spec)
 }
 
 func withDefaults(spec RunSpec) RunSpec {
@@ -323,6 +364,13 @@ func (w *Workspace) keepMounted(ctx context.Context, image string) error {
 
 func (w *Workspace) create(ctx context.Context, spec RunSpec, label string) (string, error) {
 	init := true
+	tmpfs := map[string]string{"/tmp": "rw,nosuid,nodev,size=16m"}
+	if spec.Restartable {
+		// Отдельный tmpfs на каждый старт. Команда передаётся позиционными
+		// аргументами, данные и исходники никогда не подставляются в shell.
+		tmpfs["/scratch"] = fmt.Sprintf("rw,nosuid,nodev,size=%d,nr_inodes=16384,mode=1777", WorkspaceBytes)
+		spec.Cmd = append([]string{"sh", "-ec", `cd /scratch; export HOME=/scratch; ln -s /work/box/* .; exec "$@"`, "run"}, spec.Cmd...)
+	}
 	resp, err := w.sb.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image:           spec.Image,
@@ -356,15 +404,16 @@ func (w *Workspace) create(ctx context.Context, spec RunSpec, label string) (str
 			Runtime:   w.sb.runtime,
 			// init (tini) собирает зомби и пробрасывает сигналы: программа не PID 1.
 			Init:  &init,
-			Tmpfs: map[string]string{"/tmp": "rw,nosuid,nodev,size=16m"},
+			Tmpfs: tmpfs,
 			Mounts: []mount.Mount{{
-				Type: mount.TypeVolume, Source: w.volume, Target: "/work",
+				Type: mount.TypeVolume, Source: w.volume, Target: "/work", ReadOnly: spec.Restartable,
 			}},
 			Resources: container.Resources{
-				Memory:     spec.MemoryBytes,
-				MemorySwap: spec.MemoryBytes, // swap запрещён: память = память+swap
-				NanoCPUs:   int64(spec.CPUs * 1e9),
-				PidsLimit:  &spec.PidsLimit,
+				CgroupParent: os.Getenv("SANDBOX_CGROUP_PARENT"),
+				Memory:       spec.MemoryBytes,
+				MemorySwap:   spec.MemoryBytes, // swap запрещён: память = память+swap
+				NanoCPUs:     int64(spec.CPUs * 1e9),
+				PidsLimit:    &spec.PidsLimit,
 				Ulimits: []*container.Ulimit{
 					{Name: "nofile", Soft: 256, Hard: 256},
 					{Name: "fsize", Soft: spec.FileSizeLimit, Hard: spec.FileSizeLimit},
@@ -388,6 +437,9 @@ func (w *Workspace) copyPending(ctx context.Context, containerID string) error {
 	w.pending = map[string]file{}
 	w.mu.Unlock()
 
+	if len(files) == 0 && w.tests != "" {
+		return nil
+	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	hdr := func(h *tar.Header) error {
