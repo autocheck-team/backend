@@ -33,6 +33,7 @@ type Submission struct {
 	SourceKey       string
 	SourceSize      int32
 	ClientRequestID *uuid.UUID
+	QueuePosition   *int32
 	Status          string  // значения submission_status
 	Verdict         *string // значения verdict: OK, CE, WA, TL, ML, RE, SE
 	Score           *int32
@@ -114,7 +115,14 @@ func (r *Repository) Target(ctx context.Context, problemID uuid.UUID, languageID
 const submissionColumns = `
 	s.id, s.problem_id, p.author_id, s.user_id, s.language_id, s.source_key, s.source_size,
 	s.client_request_id, s.status::text, s.verdict::text, s.score, s.max_time_ms, s.max_memory_kb,
-	s.compile_log, s.created_at, s.started_at, s.finished_at`
+	s.compile_log, s.created_at, s.started_at, s.finished_at,
+ CASE WHEN s.status NOT IN ('done','failed') THEN (
+    SELECT (1 + (SELECT count(*) FROM judge_jobs q JOIN submissions active ON active.id=q.submission_id
+        WHERE active.status NOT IN ('done','failed')
+        AND (q.locked_by IS NULL OR q.locked_until < now())
+        AND (q.run_after,q.id) < (j.run_after,j.id)))::int
+    FROM judge_jobs j WHERE j.submission_id=s.id AND (j.locked_by IS NULL OR j.locked_until < now())
+ ) END`
 
 const submissionFrom = ` FROM submissions s JOIN problems p ON p.id = s.problem_id`
 
@@ -122,11 +130,47 @@ func scanSubmission(row pgx.Row) (Submission, error) {
 	var s Submission
 	err := row.Scan(&s.ID, &s.ProblemID, &s.ProblemAuthorID, &s.UserID, &s.LanguageID, &s.SourceKey, &s.SourceSize,
 		&s.ClientRequestID, &s.Status, &s.Verdict, &s.Score, &s.MaxTimeMS, &s.MaxMemoryKB,
-		&s.CompileLog, &s.CreatedAt, &s.StartedAt, &s.FinishedAt)
+		&s.CompileLog, &s.CreatedAt, &s.StartedAt, &s.FinishedAt, &s.QueuePosition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Submission{}, ErrNotFound
 	}
 	return s, err
+}
+
+const (
+	userCapacity  = 8
+	queueCapacity = 200
+)
+
+var (
+	errUserCapacity  = errors.New("у вас уже 8 посылок в очереди или на проверке, дождитесь результата")
+	errQueueCapacity = errors.New("очередь проверок заполнена, повторите отправку позже")
+)
+
+type capacityReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// CheckCapacity позволяет отклонить запрос до загрузки исходника в S3.
+func (r *Repository) CheckCapacity(ctx context.Context, user uuid.UUID) error {
+	return checkCapacity(ctx, r.pool, user)
+}
+
+func checkCapacity(ctx context.Context, db capacityReader, user uuid.UUID) error {
+	var total, personal int
+	err := db.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE s.user_id=$1)
+    FROM judge_jobs j JOIN submissions s ON s.id=j.submission_id
+    WHERE s.status NOT IN ('done','failed')`, user).Scan(&total, &personal)
+	if err != nil {
+		return fmt.Errorf("count active submissions: %w", err)
+	}
+	if personal >= userCapacity {
+		return errUserCapacity
+	}
+	if total >= queueCapacity {
+		return errQueueCapacity
+	}
+	return nil
 }
 
 // Create сохраняет посылку и ставит её в очередь проверки одной транзакцией:
@@ -150,6 +194,14 @@ func (r *Repository) Create(ctx context.Context, s Submission) (Submission, erro
 		}
 		budget, err := billing.CheckSubmission(ctx, tx, s.UserID, s.ProblemID, s.LanguageID)
 		if err != nil {
+			return err
+		}
+		// Разные пользователи могут одновременно претендовать на последнее место.
+		// Блокировка до commit сериализует только приём, без S3 и выполнения тестов.
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1094927688,1)`); err != nil {
+			return fmt.Errorf("lock queue admission: %w", err)
+		}
+		if err = checkCapacity(ctx, tx, s.UserID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `

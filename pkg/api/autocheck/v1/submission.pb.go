@@ -190,7 +190,9 @@ type Submission struct {
 	// Начало проверки.
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
 	// Конец проверки.
-	FinishTime    *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	FinishTime *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	// Текущая позиция среди ожидающих проверку (с единицы). Вне очереди поле отсутствует.
+	QueuePosition *int32 `protobuf:"varint,15,opt,name=queue_position,json=queuePosition,proto3,oneof" json:"queue_position,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -321,6 +323,13 @@ func (x *Submission) GetFinishTime() *timestamppb.Timestamp {
 		return x.FinishTime
 	}
 	return nil
+}
+
+func (x *Submission) GetQueuePosition() int32 {
+	if x != nil && x.QueuePosition != nil {
+		return *x.QueuePosition
+	}
+	return 0
 }
 
 // TestRun — результат посылки на одном тесте.
@@ -1596,7 +1605,7 @@ var File_autocheck_v1_submission_proto protoreflect.FileDescriptor
 
 const file_autocheck_v1_submission_proto_rawDesc = "" +
 	"\n" +
-	"\x1dautocheck/v1/submission.proto\x12\fautocheck.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf5\x04\n" +
+	"\x1dautocheck/v1/submission.proto\x12\fautocheck.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb4\x05\n" +
 	"\n" +
 	"Submission\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -1619,10 +1628,12 @@ const file_autocheck_v1_submission_proto_rawDesc = "" +
 	"\n" +
 	"start_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12;\n" +
 	"\vfinish_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"finishTimeB\b\n" +
+	"finishTime\x12*\n" +
+	"\x0equeue_position\x18\x0f \x01(\x05H\x03R\rqueuePosition\x88\x01\x01B\b\n" +
 	"\x06_scoreB\x0e\n" +
 	"\f_max_time_msB\x10\n" +
-	"\x0e_max_memory_kb\"\x8a\x02\n" +
+	"\x0e_max_memory_kbB\x11\n" +
+	"\x0f_queue_position\"\x8a\x02\n" +
 	"\aTestRun\x12 \n" +
 	"\ftest_case_id\x18\x01 \x01(\tR\n" +
 	"testCaseId\x12\x18\n" +

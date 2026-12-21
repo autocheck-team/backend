@@ -2540,6 +2540,10 @@ definitions:
         type: string
         format: date-time
         description: Конец проверки.
+      queuePosition:
+        type: integer
+        format: int32
+        description: Текущая позиция среди ожидающих проверку (с единицы). Вне очереди поле отсутствует.
     description: Submission — посылка.
   v1SubmissionHint:
     type: object

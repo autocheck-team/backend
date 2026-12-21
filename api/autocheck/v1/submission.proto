@@ -127,6 +127,8 @@ message Submission {
   google.protobuf.Timestamp start_time = 13;
   // Конец проверки.
   google.protobuf.Timestamp finish_time = 14;
+  // Текущая позиция среди ожидающих проверку (с единицы). Вне очереди поле отсутствует.
+  optional int32 queue_position = 15;
 }
 
 // TestRun — результат посылки на одном тесте.
