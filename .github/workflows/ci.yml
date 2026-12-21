@@ -80,6 +80,10 @@ jobs:
           go-version-file: go.mod
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
+  integration:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/integration.yml
+
   images:
     name: Images
     runs-on: ubuntu-latest
@@ -111,3 +115,31 @@ jobs:
             ghcr.io/autocheck-team/backend-${{ matrix.cmd }}:latest
             ghcr.io/autocheck-team/backend-${{ matrix.cmd }}:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+  publish-home:
+    name: Publish home release
+    needs: [images, integration]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Advance the deployment branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          parents=()
+          if [[ -n "$(git ls-remote origin refs/heads/home-release)" ]]; then
+            git fetch --depth=1 origin refs/heads/home-release
+            parents=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/release-index"
+          git read-tree --empty
+          printf 'backend:\n  revision: "%s"\n' "$GITHUB_SHA" > home.yaml
+          git add -f home.yaml
+          release=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "Deploy $GITHUB_SHA")
+          git push origin "$release:refs/heads/home-release"
