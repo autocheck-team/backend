@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -196,6 +197,15 @@ func Load() (Config, error) {
 		errs = append(errs, err)
 	}
 	c.Recommendation.EmbeddingModel = c.LLM.EmbeddingModel
+	if endpoint := strings.TrimSpace(os.Getenv("RECOMMENDATION_LOCAL_E5_URL")); endpoint != "" {
+		u, parseErr := url.Parse(endpoint)
+		if parseErr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, errors.New("invalid local recommendation endpoint"))
+		} else {
+			c.Recommendation.LocalE5URL = endpoint
+			c.Recommendation.EmbeddingModel = "local/intfloat/multilingual-e5-small@614241f6"
+		}
+	}
 	c.Recommendation.ModelTimeout = c.LLM.Timeout
 	if c.Recommendation.DailyLimit, err = strconv.Atoi(getenv("RECOMMENDATION_DAILY_LIMIT", "30")); err != nil {
 		errs = append(errs, fmt.Errorf("invalid recommendation daily limit: %w", err))

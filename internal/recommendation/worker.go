@@ -7,14 +7,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/autocheck-team/backend/internal/llm"
 )
 
 // Refresh пересчитывает не более 16 изменённых заданий одним batch-вызовом модели.
 // Аренда живёт дольше deadline модели; транзакции БД не охватывают сетевой запрос.
 func (s *Service) Refresh(ctx context.Context) error {
-	if !s.model.Enabled() {
+	if s.cfg.LocalE5URL == "" && !s.model.Enabled() {
 		return nil
 	}
 	items, err := s.repo.catalog(ctx, "")
@@ -46,7 +44,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 		return nil
 	}
 	modelCtx, cancel := context.WithTimeout(ctx, s.cfg.ModelTimeout)
-	vectors, err := s.model.Embed(modelCtx, texts, llm.Options{})
+	vectors, err := s.embed(modelCtx, texts, "passage: ")
 	cancel()
 	if err != nil {
 		return fmt.Errorf("embed published problems: %w", err)
@@ -70,7 +68,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 
 // Run обновляет каталог при старте API и затем по таймеру до отмены контекста.
 func (s *Service) Run(ctx context.Context, report func(error)) {
-	if !s.model.Enabled() {
+	if s.cfg.LocalE5URL == "" && !s.model.Enabled() {
 		return
 	}
 	ticker := time.NewTicker(s.cfg.RefreshInterval)

@@ -22,13 +22,14 @@ import (
 
 // Config ограничивает квоту, частоту обновления и длительность обращения к модели.
 type Config struct {
+	LocalE5URL      string
 	EmbeddingModel  string
 	DailyLimit      int
 	RefreshInterval time.Duration
 	ModelTimeout    time.Duration
 }
 
-// Service выполняет подбор и фоновое обновление через один общий клиент llm.
+// Service выполняет подбор и фоновое обновление через локальную модель или общий клиент llm.
 type Service struct {
 	v1.UnimplementedRecommendationServiceServer
 	repo      repository
@@ -92,7 +93,7 @@ func (s *Service) RecommendProblems(ctx context.Context, req *v1.RecommendProble
 		}
 	}
 	// Модель видит только выбранные заголовки и цель; код, тесты и профиль не отправляются.
-	if semantic && len(matches) > 0 {
+	if semantic && len(matches) > 0 && s.cfg.LocalE5URL == "" {
 		response.Explanation = s.explain(ctx, goal, items, matches)
 	}
 	ids := make([]uuid.UUID, 0, len(matches))
@@ -116,7 +117,7 @@ func (s *Service) RecommendProblems(ctx context.Context, req *v1.RecommendProble
 }
 
 func (s *Service) semantic(ctx context.Context, items []candidate, goal string, limit int) ([]match, bool) {
-	if !s.model.Enabled() {
+	if s.cfg.LocalE5URL == "" && !s.model.Enabled() {
 		return nil, false
 	}
 	for _, item := range items {
@@ -129,7 +130,7 @@ func (s *Service) semantic(ctx context.Context, items []candidate, goal string, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.ModelTimeout)
 	defer cancel()
-	vectors, err := s.model.Embed(ctx, []string{goal}, llm.Options{})
+	vectors, err := s.embed(ctx, []string{goal}, "query: ")
 	if err != nil || len(vectors) != 1 {
 		return nil, false
 	}
