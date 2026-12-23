@@ -209,8 +209,6 @@ func mapHintError(err error) error {
 	switch {
 	case errors.Is(err, errHintsDisabled):
 		return status.Error(codes.FailedPrecondition, "автор запретил ИИ-подсказки")
-	case errors.Is(err, billing.ErrProRequired):
-		return status.Error(codes.FailedPrecondition, "нужна активная подписка Pro")
 	case errors.As(err, &limit):
 		result, detailErr := status.New(codes.ResourceExhausted, "дневной лимит подсказок исчерпан").WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(limit.RetryAfter)})
 		if detailErr != nil {

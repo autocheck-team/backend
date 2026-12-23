@@ -227,14 +227,14 @@ func TestHintGatewayLifecycle(t *testing.T) {
 	if !updated.GetProblem().GetAllowAiHints() {
 		t.Fatal("UpdateProblem did not persist flag")
 	}
-	g.call(t, f.student, http.MethodPost, path+":hint", req, nil, http.StatusBadRequest)
-	activatePro(t, f, f.student)
 	created := &v1.CreateSubmissionHintResponse{}
 	g.call(t, f.student, http.MethodPost, path+":hint", req, created, http.StatusOK)
 	repeated := &v1.CreateSubmissionHintResponse{}
 	g.call(t, f.student, http.MethodPost, path+":hint", req, repeated, http.StatusOK)
+	next := hintReady(t, f, "RE")
+	g.call(t, f.student, http.MethodPost, "/v1/submissions/"+next.Id+":hint", next, nil, http.StatusTooManyRequests)
 	if !proto.Equal(created, repeated) || calls.Load() != 1 {
-		t.Fatal("gateway replay called provider")
+		t.Fatal("gateway replay or over-quota request called provider")
 	}
 	for _, who := range []auth.Principal{f.student, f.author} {
 		history := &v1.ListSubmissionHintsResponse{}
@@ -250,5 +250,5 @@ func TestHintGatewayLifecycle(t *testing.T) {
 	update.Problem.AllowAiHints = false
 	g.call(t, f.author, http.MethodPatch, "/v1/problems/"+f.published.String()+"?update_mask=allow_ai_hints", update.Problem, updated, http.StatusOK)
 	g.call(t, f.student, http.MethodPost, path+":hint", req, nil, http.StatusBadRequest)
-	t.Log("REST → gRPC → JWT/protovalidate → PostgreSQL → HTTP LLM stub: flag, Pro, ownership, replay and history passed")
+	t.Log("REST → gRPC → JWT/protovalidate → PostgreSQL → HTTP LLM stub: flag, Free quota, ownership, replay and history passed")
 }

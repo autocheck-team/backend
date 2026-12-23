@@ -49,7 +49,7 @@ type SubmissionServiceClient interface {
 	// Права совпадают с GetSubmission.
 	GetSubmissionReport(ctx context.Context, in *GetSubmissionReportRequest, opts ...grpc.CallOption) (*GetSubmissionReportResponse, error)
 	// CreateSubmissionHint даёт одну подсказку к собственной завершённой посылке.
-	// Новая подсказка требует Pro и разрешения автора; повтор возвращает сохранённый ответ.
+	// Новая подсказка требует разрешения автора и свободной квоты. Повтор возвращает сохранённый ответ.
 	CreateSubmissionHint(ctx context.Context, in *CreateSubmissionHintRequest, opts ...grpc.CallOption) (*CreateSubmissionHintResponse, error)
 	// ListSubmissionHints возвращает историю с правами GetSubmission, независимо от тарифа.
 	ListSubmissionHints(ctx context.Context, in *ListSubmissionHintsRequest, opts ...grpc.CallOption) (*ListSubmissionHintsResponse, error)
@@ -177,7 +177,7 @@ type SubmissionServiceServer interface {
 	// Права совпадают с GetSubmission.
 	GetSubmissionReport(context.Context, *GetSubmissionReportRequest) (*GetSubmissionReportResponse, error)
 	// CreateSubmissionHint даёт одну подсказку к собственной завершённой посылке.
-	// Новая подсказка требует Pro и разрешения автора; повтор возвращает сохранённый ответ.
+	// Новая подсказка требует разрешения автора и свободной квоты. Повтор возвращает сохранённый ответ.
 	CreateSubmissionHint(context.Context, *CreateSubmissionHintRequest) (*CreateSubmissionHintResponse, error)
 	// ListSubmissionHints возвращает историю с правами GetSubmission, независимо от тарифа.
 	ListSubmissionHints(context.Context, *ListSubmissionHintsRequest) (*ListSubmissionHintsResponse, error)

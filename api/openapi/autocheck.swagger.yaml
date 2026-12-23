@@ -875,7 +875,7 @@ paths:
         - ProblemService
   /v1/problems/{problemId}/test-generations:
     post:
-      summary: CreateTestGeneration резервирует дневную квоту Pro и запускает асинхронную генерацию.
+      summary: CreateTestGeneration резервирует дневную квоту тарифа и запускает асинхронную генерацию.
       operationId: TestGenerationService_CreateTestGeneration
       responses:
         "200":
@@ -1276,7 +1276,7 @@ paths:
     post:
       summary: |-
         CreateSubmissionHint даёт одну подсказку к собственной завершённой посылке.
-        Новая подсказка требует Pro и разрешения автора; повтор возвращает сохранённый ответ.
+        Новая подсказка требует разрешения автора и свободной квоты. Повтор возвращает сохранённый ответ.
       operationId: SubmissionService_CreateSubmissionHint
       responses:
         "200":

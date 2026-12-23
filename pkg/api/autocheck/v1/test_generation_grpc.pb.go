@@ -30,7 +30,7 @@ const (
 //
 // TestGenerationService — черновики тестов, доступные автору задания и администратору.
 type TestGenerationServiceClient interface {
-	// CreateTestGeneration резервирует дневную квоту Pro и запускает асинхронную генерацию.
+	// CreateTestGeneration резервирует дневную квоту тарифа и запускает асинхронную генерацию.
 	CreateTestGeneration(ctx context.Context, in *CreateTestGenerationRequest, opts ...grpc.CallOption) (*CreateTestGenerationResponse, error)
 	// GetTestGeneration возвращает состояние и результаты без исходника эталона.
 	GetTestGeneration(ctx context.Context, in *GetTestGenerationRequest, opts ...grpc.CallOption) (*GetTestGenerationResponse, error)
@@ -82,7 +82,7 @@ func (c *testGenerationServiceClient) AcceptTestGeneration(ctx context.Context, 
 //
 // TestGenerationService — черновики тестов, доступные автору задания и администратору.
 type TestGenerationServiceServer interface {
-	// CreateTestGeneration резервирует дневную квоту Pro и запускает асинхронную генерацию.
+	// CreateTestGeneration резервирует дневную квоту тарифа и запускает асинхронную генерацию.
 	CreateTestGeneration(context.Context, *CreateTestGenerationRequest) (*CreateTestGenerationResponse, error)
 	// GetTestGeneration возвращает состояние и результаты без исходника эталона.
 	GetTestGeneration(context.Context, *GetTestGenerationRequest) (*GetTestGenerationResponse, error)

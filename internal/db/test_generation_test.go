@@ -98,7 +98,7 @@ func TestTestGenerationMigration(t *testing.T) {
 	if generated || !ready || inputKey != "original-input" || expectedKey != "original-expected" || inputSize != 12 || expectedSize != 34 {
 		t.Fatal("existing test changed by migration")
 	}
-	for code, want := range map[string]int{"free": 0, "pro": 10} {
+	for code, want := range map[string]int{"free": 1, "pro": 10} {
 		var limit int
 		if err := pool.QueryRow(t.Context(), `SELECT daily_test_generation_limit FROM plans WHERE code=$1`, code).Scan(&limit); err != nil || limit != want {
 			t.Fatalf("invalid plan generation limit for %s", code)
