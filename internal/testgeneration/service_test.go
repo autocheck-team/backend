@@ -156,9 +156,6 @@ func TestServiceAccessAndQuota(t *testing.T) {
 	code(t, err, codes.PermissionDenied)
 	_, err = f.svc.CreateTestGeneration(as(t, f.other), request)
 	code(t, err, codes.NotFound)
-	_, err = f.svc.CreateTestGeneration(as(t, f.author), request)
-	code(t, err, codes.FailedPrecondition)
-	f.pro(t, f.author)
 	disabled := New(f.repo, f.objects, f.validator, false)
 	_, err = disabled.CreateTestGeneration(as(t, f.author), request)
 	code(t, err, codes.Unavailable)
@@ -182,6 +179,10 @@ func TestServiceAccessAndQuota(t *testing.T) {
 	if repeat.Id != first.Id {
 		t.Fatal("replay changed generation")
 	}
+	_, err = f.svc.CreateTestGeneration(as(t, f.author), f.request())
+	code(t, err, codes.ResourceExhausted)
+	// Переход на Pro увеличивает лимит, сохраняя расход за сегодня.
+	f.pro(t, f.author)
 	for range 9 {
 		f.create(t, f.author, f.request())
 	}
@@ -204,7 +205,7 @@ func TestServiceAccessAndQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = f.svc.CreateTestGeneration(as(t, f.author), f.request())
-	code(t, err, codes.FailedPrecondition)
+	code(t, err, codes.ResourceExhausted)
 	f.pro(t, f.admin)
 	f.create(t, f.admin, f.request())
 	_, err = f.svc.GetTestGeneration(as(t, f.other), &v1.GetTestGenerationRequest{ProblemId: f.problemID.String(), Id: first.Id})
@@ -217,10 +218,6 @@ func TestServiceAccessAndQuota(t *testing.T) {
 func TestConcurrentQuota(t *testing.T) {
 	// arrange
 	f := setup(t)
-	f.pro(t, f.author)
-	if _, err := f.pool.Exec(t.Context(), `UPDATE plans SET daily_test_generation_limit=1 WHERE code='pro'`); err != nil {
-		t.Fatal(err)
-	}
 	// act
 	var group sync.WaitGroup
 	results := make(chan error, 8)

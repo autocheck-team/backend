@@ -84,21 +84,23 @@ func TestHintAccessAndEntitlement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { _, err := f.svc.CreateSubmissionHint(tc.ctx, req); wantCode(t, err, tc.code) })
 	}
 	allowHints(t, f)
-	_, err := f.svc.CreateSubmissionHint(as(f.student), req)
-	wantCode(t, err, codes.FailedPrecondition)
+	if _, err := f.svc.CreateSubmissionHint(as(f.student), req); err != nil {
+		t.Fatal(err)
+	}
+	next := hintReady(t, f, "RE")
 	activatePro(t, f, f.student)
 	hintExec(t, f, `UPDATE subscriptions SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE user_id=$1`, f.student.ID)
-	_, err = f.svc.CreateSubmissionHint(as(f.student), req)
-	wantCode(t, err, codes.FailedPrecondition)
+	_, err := f.svc.CreateSubmissionHint(as(f.student), next)
+	wantCode(t, err, codes.ResourceExhausted)
 	hintExec(t, f, `UPDATE subscriptions SET starts_at=now()+interval '1 day',ends_at=now()+interval '2 days' WHERE user_id=$1`, f.student.ID)
-	_, err = f.svc.CreateSubmissionHint(as(f.student), req)
-	wantCode(t, err, codes.FailedPrecondition)
+	_, err = f.svc.CreateSubmissionHint(as(f.student), next)
+	wantCode(t, err, codes.ResourceExhausted)
 	hintExec(t, f, `UPDATE subscriptions SET starts_at=now()-interval '1 hour',ends_at=now()+interval '1 day' WHERE user_id=$1`, f.student.ID)
-	result, err := f.svc.CreateSubmissionHint(as(f.student), req)
+	result, err := f.svc.CreateSubmissionHint(as(f.student), next)
 	if err != nil || result.GetHint().GetText() == "" {
 		t.Fatalf("hint=%v err=%v", result, err)
 	}
-	if calls.Load() != 1 {
+	if calls.Load() != 2 {
 		t.Fatalf("provider calls=%d", calls.Load())
 	}
 	for _, who := range []auth.Principal{f.student, f.author, {ID: f.student2.ID, Roles: []auth.Role{auth.RoleAdmin}}} {
@@ -125,9 +127,10 @@ func TestHintQuotaAndIdempotency(t *testing.T) {
 		calls.Add(1)
 		return goodHint(ctx, messages, options)
 	}))
-	activatePro(t, f, f.student)
 	allowHints(t, f)
-	hintExec(t, f, `UPDATE plans SET daily_ai_hint_limit=1 WHERE code='pro'`)
+	// Расход квоты генерации тестов не влияет на доступность подсказки.
+	hintExec(t, f, `INSERT INTO test_generations (problem_id,user_id,request_id,task)
+		VALUES ($1,$2,$3,'{}')`, f.published, f.student.ID, uuid.New())
 	req := hintReady(t, f, "TL")
 	next := hintReady(t, f, "CE")
 	// act
@@ -155,6 +158,7 @@ func TestHintQuotaAndIdempotency(t *testing.T) {
 	if _, err := f.svc.CreateSubmissionHint(as(f.student), next); err != nil {
 		t.Fatal(err)
 	}
+	activatePro(t, f, f.student)
 	hintExec(t, f, `UPDATE subscriptions SET ends_at=now()-interval '1 second',starts_at=now()-interval '1 day' WHERE user_id=$1`, f.student.ID)
 	if cached, err := f.svc.CreateSubmissionHint(as(f.student), req); err != nil || !proto.Equal(first, cached) {
 		t.Fatal("cached answer requires another subscription")
@@ -179,9 +183,7 @@ func TestHintConcurrentReservations(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// arrange
 			f, repo := hintSetup(t, hintModelFunc(goodHint))
-			activatePro(t, f, f.student)
 			allowHints(t, f)
-			hintExec(t, f, `UPDATE plans SET daily_ai_hint_limit=1 WHERE code='pro'`)
 			first := hintReady(t, f, "WA")
 			second := hintReady(t, f, "RE")
 			if same {

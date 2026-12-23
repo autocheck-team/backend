@@ -19,6 +19,24 @@ import (
 	v1 "github.com/autocheck-team/backend/pkg/api/autocheck/v1"
 )
 
+func TestFreeGenerationQuotaGateway(t *testing.T) {
+	// arrange
+	f := setup(t)
+	gateway := startGateway(t, f)
+	path := "/v1/problems/" + f.problemID.String() + "/test-generations"
+	request := f.request()
+	// act
+	first := &v1.CreateTestGenerationResponse{}
+	gateway.call(t, f.author, http.MethodPost, path, request, first, http.StatusOK)
+	gateway.call(t, f.author, http.MethodPost, path, f.request(), nil, http.StatusTooManyRequests)
+	replay := &v1.CreateTestGenerationResponse{}
+	gateway.call(t, f.author, http.MethodPost, path, request, replay, http.StatusOK)
+	// assert
+	if first.GetGeneration().GetId() == "" || replay.GetGeneration().GetId() != first.GetGeneration().GetId() {
+		t.Fatal("expected the original generation after quota exhaustion")
+	}
+}
+
 func TestDockerGatewayPipeline(t *testing.T) {
 	for _, language := range []string{"python3.14", "cpp20-gcc15"} {
 		t.Run(language, func(t *testing.T) {
