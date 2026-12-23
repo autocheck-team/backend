@@ -155,7 +155,7 @@ type Problem struct {
 	Statement string `protobuf:"bytes,5,opt,name=statement,proto3" json:"statement,omitempty"`
 	// Ограничение времени на один тест, миллисекунды.
 	TimeLimitMs int32 `protobuf:"varint,6,opt,name=time_limit_ms,json=timeLimitMs,proto3" json:"time_limit_ms,omitempty"`
-	// Ограничение памяти, килобайты (от 4 МБ до 2 ГБ).
+	// Ограничение памяти, килобайты (от 6 МБ до 2 ГБ).
 	MemoryLimitKb int32 `protobuf:"varint,7,opt,name=memory_limit_kb,json=memoryLimitKb,proto3" json:"memory_limit_kb,omitempty"`
 	// Способ проверки вывода.
 	Checker Checker `protobuf:"varint,8,opt,name=checker,proto3,enum=autocheck.v1.Checker" json:"checker,omitempty"`
@@ -1640,7 +1640,7 @@ const file_autocheck_v1_problem_proto_rawDesc = "" +
 	"\tstatement\x18\x05 \x01(\tB\v\xbaH\br\x06\x10\x01\x18\xa0\x8d\x06R\tstatement\x12/\n" +
 	"\rtime_limit_ms\x18\x06 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xb0\xea\x01(dR\vtimeLimitMs\x125\n" +
 	"\x0fmemory_limit_kb\x18\a \x01(\x05B\r\xbaH\n" +
-	"\x1a\b\x18\x80\x80\x80\x01(\x80 R\rmemoryLimitKb\x12;\n" +
+	"\x1a\b\x18\x80\x80\x80\x01(\x800R\rmemoryLimitKb\x12;\n" +
 	"\achecker\x18\b \x01(\x0e2\x15.autocheck.v1.CheckerB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\achecker\x12A\n" +
 	"\rfloat_epsilon\x18\t \x01(\x01B\x17\xbaH\x14\x12\x12\x11\x00\x00\x00\x00\x00\x00\xf0?!\x00\x00\x00\x00\x00\x00\x00\x00H\x00R\ffloatEpsilon\x88\x01\x01\x12-\n" +

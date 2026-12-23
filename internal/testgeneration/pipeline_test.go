@@ -206,3 +206,41 @@ func TestDockerGatewayPipeline(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedGenerationRefundGateway(t *testing.T) {
+	// arrange
+	f := setup(t)
+	gateway := startGateway(t, f)
+	path := "/v1/problems/" + f.problemID.String() + "/test-generations"
+	request := f.request()
+	first := &v1.CreateTestGenerationResponse{}
+	gateway.call(t, f.author, http.MethodPost, path, request, first, http.StatusOK)
+	job, err := f.repo.Claim(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway.call(t, f.author, http.MethodPost, path, f.request(), nil, http.StatusTooManyRequests)
+
+	// act
+	f.repo.process(t.Context(), NewRunner(modelStub{content: json.RawMessage(`{"tests":[]}`)}, nil), job, func(error) {})
+
+	// assert
+	replay := &v1.CreateTestGenerationResponse{}
+	gateway.call(t, f.author, http.MethodPost, path, request, replay, http.StatusOK)
+	if replay.GetGeneration().GetId() != first.GetGeneration().GetId() || replay.GetGeneration().GetStatus() != v1.TestGenerationStatus_TEST_GENERATION_STATUS_FAILED {
+		t.Fatal("retrying the same request must preserve the failed generation")
+	}
+	next := &v1.CreateTestGenerationResponse{}
+	gateway.call(t, f.author, http.MethodPost, path, f.request(), next, http.StatusOK)
+	retry, err := f.repo.Claim(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.ID.String() != next.GetGeneration().GetId() || retry.ID == job.ID {
+		t.Fatal("new request must create a separate generation")
+	}
+	if err := f.repo.Finish(t.Context(), retry, []Draft{{Input: []byte("1 2"), Expected: []byte("3")}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	gateway.call(t, f.author, http.MethodPost, path, f.request(), nil, http.StatusTooManyRequests)
+}
