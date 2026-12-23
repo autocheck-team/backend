@@ -611,7 +611,7 @@ paths:
               memoryLimitKb:
                 type: integer
                 format: int32
-                description: Ограничение памяти, килобайты (от 4 МБ до 2 ГБ).
+                description: Ограничение памяти, килобайты (от 6 МБ до 2 ГБ).
               checker:
                 $ref: '#/definitions/v1Checker'
                 description: Способ проверки вывода.
@@ -2265,7 +2265,7 @@ definitions:
       memoryLimitKb:
         type: integer
         format: int32
-        description: Ограничение памяти, килобайты (от 4 МБ до 2 ГБ).
+        description: Ограничение памяти, килобайты (от 6 МБ до 2 ГБ).
       checker:
         $ref: '#/definitions/v1Checker'
         description: Способ проверки вывода.

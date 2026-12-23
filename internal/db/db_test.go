@@ -158,3 +158,17 @@ func TestJudgeJobsSkipLocked(t *testing.T) {
 		t.Fatalf("worker 2: want no rows, got %v", err)
 	}
 }
+
+func TestDockerProblemMemoryMinimum(t *testing.T) {
+	// arrange
+	_, tx := setup(t)
+	id := seed(t, tx)
+	const update = `UPDATE problems SET memory_limit_kb=$2 WHERE id=(SELECT problem_id FROM submissions WHERE id=$1)`
+	// act / assert
+	if _, err := tx.Exec(t.Context(), update, id, 6144); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), update, id, 6143); pgCode(err) != "23514" {
+		t.Fatalf("expected a memory constraint violation, got %v", err)
+	}
+}

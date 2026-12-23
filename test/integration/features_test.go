@@ -291,3 +291,21 @@ func TestAIWithDeterministicProvider(t *testing.T) {
 		t.Fatal("hint replay created another record")
 	}
 }
+
+func TestProblemMemoryFloor(t *testing.T) {
+	// arrange
+	f := setup(t)
+	input := &v1.Problem{Slug: "memory-" + uuid.NewString(), Title: "Сумма", Statement: "Сложите числа", TimeLimitMs: 1000, MemoryLimitKb: 4096, Checker: v1.Checker_CHECKER_TOKENS, LanguageIds: []string{"python3.14"}}
+	// act / assert
+	code(t, f.author, http.MethodPost, "/v1/problems", input, http.StatusBadRequest)
+	input.MemoryLimitKb = 6144
+	var draft v1.CreateProblemResponse
+	call(t, f.author, http.MethodPost, "/v1/problems", input, &draft)
+	path := "/v1/problems/" + draft.GetProblem().GetId() + "?update_mask=memory_limit_kb"
+	code(t, f.author, http.MethodPatch, path, &v1.Problem{MemoryLimitKb: 6143}, http.StatusBadRequest)
+	var updated v1.UpdateProblemResponse
+	call(t, f.author, http.MethodPatch, path, &v1.Problem{MemoryLimitKb: 262144}, &updated)
+	if updated.GetProblem().GetMemoryLimitKb() != 262144 {
+		t.Fatal("failed to set 256 MiB memory limit")
+	}
+}
